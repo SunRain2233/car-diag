@@ -1,0 +1,132 @@
+apply plugin: 'com.android.application'
+
+// ---------------------------------------------------------------------------
+//  签名信息全部来自「环境变量」或 local.properties（两者都不入库）。
+//  仓库里不保存任何密码 / keystore。
+// ---------------------------------------------------------------------------
+def localProps = new Properties()
+def lpFile = rootProject.file('local.properties')
+if (lpFile.exists()) {
+    lpFile.withInputStream { localProps.load(it) }
+}
+
+def envOrProp = { String key, String defVal ->
+    def v = System.getenv(key)
+    if (v != null && v.trim().length() > 0) return v.trim()
+    def p = localProps.getProperty(key)
+    if (p != null && p.trim().length() > 0) return p.trim()
+    if (project.hasProperty(key)) {
+        def q = project.property(key)
+        if (q != null && q.toString().trim().length() > 0) return q.toString().trim()
+    }
+    return defVal
+}
+
+def ksRoot = rootProject.projectDir
+def releaseStoreFile = envOrProp('BT_KEYSTORE_FILE', 'keystore/release.jks')
+def releaseStore = new File(releaseStoreFile)
+if (!releaseStore.isAbsolute()) {
+    releaseStore = new File(ksRoot, releaseStoreFile)
+}
+def hasReleaseKs = releaseStore.exists()
+def debugStore = new File(System.getProperty('user.home'), '.android/debug.keystore')
+def useDebugKs = !hasReleaseKs && debugStore.exists()
+
+android {
+    compileSdkVersion 30
+    buildToolsVersion "30.0.3"
+
+    defaultConfig {
+        applicationId "com.btprobe.diag"
+        minSdkVersion 19
+        targetSdkVersion 19
+        versionCode 10
+        versionName "2.0.0"
+        multiDexEnabled false
+    }
+
+    flavorDimensions "edition"
+    productFlavors {
+        // 完整版：给开发者 / 自己用，包含全部诊断与写操作
+        full {
+            dimension "edition"
+            buildConfigField "boolean", "LITE_EDITION", "false"
+        }
+        // 精简版：只读探测 + 轨迹线开关，适合发给别人试用
+        lite {
+            dimension "edition"
+            applicationIdSuffix ".lite"
+            buildConfigField "boolean", "LITE_EDITION", "true"
+        }
+    }
+
+    signingConfigs {
+        release {
+            v1SigningEnabled true
+            v2SigningEnabled true
+            if (hasReleaseKs) {
+                storeFile releaseStore
+                storePassword envOrProp('BT_KEYSTORE_PASSWORD', '')
+                keyAlias envOrProp('BT_KEY_ALIAS', 'btprobe')
+                keyPassword envOrProp('BT_KEY_PASSWORD', '')
+            } else if (useDebugKs) {
+                storeFile debugStore
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            if (hasReleaseKs || useDebugKs) { signingConfig signingConfigs.release }
+        }
+        release {
+            minifyEnabled false
+            if (hasReleaseKs || useDebugKs) { signingConfig signingConfigs.release }
+        }
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            outputFileName = "car-diag-${variant.flavorName}-${variant.versionName}-${variant.buildType.name}.apk"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_7
+        targetCompatibility JavaVersion.VERSION_1_7
+        encoding = 'UTF-8'
+    }
+
+    lintOptions {
+        abortOnError false
+        checkReleaseBuilds false
+        disable 'OldTargetApi', 'ExpiredTargetSdkVersion', 'MissingTranslation'
+    }
+}
+
+def signingOk = hasReleaseKs || useDebugKs
+if (signingOk) {
+    println "[car-diag] signing: " +
+            (hasReleaseKs ? releaseStore.absolutePath : debugStore.absolutePath) + "  (v1=true, v2=true)"
+}
+tasks.configureEach { t ->
+    def n = t.name
+    if (n.startsWith('package') || n.startsWith('assemble')) {
+        t.doFirst {
+            if (!signingOk) {
+                throw new GradleException("[car-diag] 没有可用的签名配置。\n" +
+                        "  * 自用: 运行 scripts/gen-keystore.bat 生成 keystore/release.jks，并在 local.properties 里填好\n" +
+                        "    BT_KEYSTORE_FILE / BT_KEYSTORE_PASSWORD / BT_KEY_ALIAS / BT_KEY_PASSWORD\n" +
+                        "  * 只想要能装的包: 让 ~/.android/debug.keystore 存在即可自动用 debug 签名")
+            }
+        }
+    }
+}
+
+dependencies {
+    // 零第三方依赖: 只使用 framework API，保证 Android 4.4 单 dex 可跑
+}

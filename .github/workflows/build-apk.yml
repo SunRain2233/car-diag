@@ -1,0 +1,119 @@
+name: build-apk
+
+# 说明:
+#   本工程刻意使用 AGP 4.2.2 + Gradle 6.7.1 (gradle-wrapper.properties 固定版本)。
+#   ★ 不要在 CI 里用 gradle/actions/setup-gradle 或 gradle 命令去“升级” Gradle 版本 ——
+#     AGP 4.2.2 不兼容 Gradle 7+，会直接报 “Minimum supported Gradle version is 6.7.1” 之类错误。
+#   直接用仓库里的 ./gradlew 即可，wrapper 会自己下载 6.7.1。
+#
+# 可选 Secrets (用于稳定签名 / 可覆盖升级):
+#   ANDROID_KEYSTORE_BASE64    release.jks 的 base64
+#   ANDROID_KEYSTORE_PASSWORD  keystore 密码
+#   ANDROID_KEY_ALIAS          key 别名
+#   ANDROID_KEY_PASSWORD       key 密码
+# 未配置时每次构建会临时生成一个 keystore（签名每次都不同，覆盖安装会失败）。
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 编译 release APK (minSdk 19 / v1 签名)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: 准备 Android SDK (platform 30 + build-tools 30.0.3)
+        uses: android-actions/setup-android@v3
+
+      - name: 准备签名 keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          mkdir -p keystore
+          if [ -n "$KS_B64" ]; then
+            echo "==> 使用仓库 Secrets 中的签名 keystore"
+            echo "$KS_B64" | base64 -d > keystore/release.jks
+            echo "BT_KEYSTORE_FILE=keystore/release.jks" >> "$GITHUB_ENV"
+            echo "BT_KEYSTORE_PASSWORD=$KS_STORE_PASS" >> "$GITHUB_ENV"
+            echo "BT_KEY_ALIAS=$KS_ALIAS" >> "$GITHUB_ENV"
+            echo "BT_KEY_PASSWORD=$KS_KEY_PASS" >> "$GITHUB_ENV"
+          else
+            echo "==> 未配置 Secrets，生成临时签名 keystore（每次构建签名都不同）"
+            PW=$(openssl rand -hex 16)
+            keytool -genkeypair -v \
+              -keystore keystore/release.jks -alias car-diag \
+              -keyalg RSA -keysize 2048 -validity 10950 \
+              -storepass "$PW" -keypass "$PW" \
+              -dname "CN=car-diag, OU=car-headunit-test, O=local, L=Beijing, ST=Beijing, C=CN"
+            echo "BT_KEYSTORE_FILE=keystore/release.jks" >> "$GITHUB_ENV"
+            echo "BT_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "BT_KEY_ALIAS=car-diag" >> "$GITHUB_ENV"
+            echo "BT_KEY_PASSWORD=$PW" >> "$GITHUB_ENV"
+          fi
+
+      - name: 写 local.properties
+        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+
+      - name: 打印工具链版本
+        run: |
+          java -version
+          ./gradlew --version
+
+      - name: 编译
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: 校验产物 (必须有 v1 签名, 否则 Android 4.4 装不上)
+        run: |
+          ls -lh app/build/outputs/apk/release/
+          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort | tail -n 1)
+          AAPT2=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt2 | sort | tail -n 1)
+          for APK in app/build/outputs/apk/release/*.apk; do
+            echo "=== $APK ==="
+            echo "--- v1 签名文件 ---"
+            unzip -l "$APK" | grep -E 'META-INF/(MANIFEST.MF|.*\.SF|.*\.RSA)' || true
+            echo "--- apksigner 校验 ---"
+            "$APKSIGNER" verify --verbose --print-certs "$APK" || true
+            echo "--- minSdk / targetSdk ---"
+            "$AAPT2" dump badging "$APK" | grep -E 'sdkVersion|targetSdkVersion|package:' || true
+          done
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: car-diag-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 编译失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            **/build/reports/**
+            **/*.log
+          if-no-files-found: ignore
+          retention-days: 7

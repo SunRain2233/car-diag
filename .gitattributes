@@ -1,0 +1,15 @@
+* text=auto
+
+# shell scripts / gradle wrapper: 保持 LF
+*.sh text eol=lf
+gradlew text eol=lf
+
+# Windows 脚本保持 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制
+*.jar binary
+*.apk binary
+*.jks binary
+*.png binary

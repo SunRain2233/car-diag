@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  car-diag —— 车机现场诊断工具 (给只有手机、没有电脑的场景用)
+
+  用途: 在车机上直接跑一串只读诊断命令, 把结果打到屏幕上, 同时写进文件,
+        用来排查「倒车画面偏移 / user.backcar.type 丢失 / su 是否可用」这类问题。
+
+  安全设计:
+    * 默认只执行只读命令(getprop / cat / ls / ps ...)
+    * 写操作(setprop / reboot / dd)必须用户手动点对应按钮, 且会先备份
+    * 申请的权限均为 Android 4.4 上的 normal 权限或被明确使用；不联网采集数据
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.btprobe.diag"
+    android:versionCode="1"
+    android:versionName="1.0.0">
+
+    <!-- 用于连接本机 127.0.0.1:5037 的 adb server -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- API 19 上这是 normal 权限, 声明即授予; 用它读写 Settings 库里的 reverse.type 等键 -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_SETTINGS" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <application
+        android:name=".DiagApp"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+
+</manifest>

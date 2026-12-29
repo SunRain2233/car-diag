@@ -1,0 +1,29 @@
+// ============================================================================
+//  car-diag —— HSAE NTDA3 车机现场诊断工具
+//  目标设备: 2019 东风日产轩逸 NTDA3 (NTDA3_BOARD_S02 / NTDA3_P350), Android 4.4.3 API 19
+//  构建工具链: AGP 4.2.2 + Gradle 6.7.1 + JDK 8/11  (minSdk 19 / 必须 v1 签名)
+//
+//  仓库顺序: 国内镜像优先(快且稳) -> Google 官方 -> Maven Central
+//  GitHub Actions 上同样可用。
+// ============================================================================
+
+// 重要兼容性约束(踩过的坑):
+//   1) pluginManagement {} 必须是本文件的第一条语句(Gradle 硬性要求)。
+//   2) 本工程锁 Gradle 6.7.1(AGP 4.2.2 要求的版本区间), 而
+//      dependencyResolutionManagement {} 是 Gradle 6.8 才引入的 API ——
+//      所以这里不能用它, 依赖仓库统一放在 build.gradle 的 allprojects{} 里声明。
+pluginManagement {
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        gradlePluginPortal()
+        maven { url 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public' }
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'car-diag'
+include ':app'
+
+rootProject.buildFileName = 'build.gradle'

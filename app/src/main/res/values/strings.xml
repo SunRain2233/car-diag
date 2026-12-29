@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">车机诊断</string>
+    <string name="app_name_lite">车机诊断·精简</string>
+</resources>

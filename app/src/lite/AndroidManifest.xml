@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  精简版 (lite flavor) 的 manifest 覆盖。
+
+  与 main/AndroidManifest.xml 合并时:
+    * 移除 INTERNET / WRITE_SETTINGS / READ_SETTINGS —— 精简版不联网、不改系统设置
+    * 移除完整版 MainActivity，改用 LiteActivity 作为启动入口
+
+  注意: 本文件没有 package 属性，相对类名会按 applicationId (带 .lite 后缀) 解析，
+        所以这里必须写完整类名。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_SETTINGS" tools:node="remove" />
+
+    <application>
+        <activity
+            android:name="com.btprobe.diag.MainActivity"
+            tools:node="remove" />
+
+        <activity
+            android:name="com.btprobe.diag.LiteActivity"
+            android:exported="true"
+            android:label="@string/app_name_lite"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
